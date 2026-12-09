@@ -9,6 +9,7 @@ Réponds toujours en français.
 - Les tests sont écrits en premier par l'agent `test-writer` (TDD).
 
 ## Lancer le projet (Windows / PowerShell)
+Raccourci démo : `.\start-demo.ps1 -Seed` (PostgreSQL, API et Expo dans des fenêtres séparées, plus les données de démo) ; `.\seed-demo.ps1` seul recharge les 5 produits de démo (sans doublon).
 ```powershell
 docker compose up -d                 # PostgreSQL sur le port 5432
 cd backend;  go run ./cmd/api        # API sur http://localhost:8080
