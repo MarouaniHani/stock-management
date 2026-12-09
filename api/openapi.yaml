@@ -5,6 +5,10 @@ info:
   description: >
     Gestion du stock d'un dépôt. Le stock d'un produit n'est jamais stocké :
     il est calculé à partir des mouvements (somme des entrées moins somme des sorties).
+    Les champs inconnus dans un corps de requête sont refusés (400). Les noms de champs
+    sont sensibles à la casse : "SKU" ou "Name" sont des champs inconnus.
+    Quand des espaces sont retirés autour d'une valeur, il s'agit de tous les caractères
+    d'espacement Unicode (espace, tabulation, retour à la ligne, espace insécable, etc.).
 servers:
   - url: http://localhost:8080
 paths:
@@ -20,8 +24,15 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/Product"
+        "500":
+          $ref: "#/components/responses/InternalError"
     post:
       summary: Créer un produit
+      description: >
+        Les espaces au début et à la fin de sku, name et unit sont retirés avant
+        validation et enregistrement (une valeur faite uniquement d'espaces est donc vide).
+        L'unicité du SKU ne tient pas compte de la casse : "abc" et "ABC" sont en conflit.
+        Le SKU est enregistré avec la casse envoyée.
       requestBody:
         required: true
         content:
@@ -31,27 +42,39 @@ paths:
       responses:
         "201":
           description: Produit créé
+          headers:
+            Location:
+              description: Chemin du produit créé, de la forme /products/{id}
+              required: true
+              schema:
+                type: string
+                example: /products/42
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Product"
         "400":
-          description: Champ manquant ou invalide (SKU, nom, unité ou seuil)
+          description: Corps absent ou mal formé, champ inconnu, champ manquant ou invalide (SKU, nom, unité ou seuil)
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "409":
-          description: SKU déjà utilisé par un autre produit
+          description: SKU déjà utilisé par un autre produit (comparaison sans tenir compte de la casse)
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/InternalError"
   /products/{id}:
     parameters:
       - name: id
         in: path
         required: true
+        description: >
+          Identifiant du produit. Une valeur qui n'est pas un entier en base 10, ou qui
+          dépasse la limite d'un int64, donne 400. Un id nul ou négatif donne 404.
         schema:
           type: integer
           format: int64
@@ -64,14 +87,22 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Product"
+        "400":
+          $ref: "#/components/responses/InvalidId"
         "404":
           description: Produit introuvable
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/InternalError"
     patch:
       summary: Modifier le nom, l'unité ou le seuil d'alerte d'un produit (le SKU ne change pas)
+      description: >
+        Seuls name, unit et minThreshold sont acceptés ; un champ sku ou tout autre
+        champ inconnu donne 400. Un champ à null donne 400. Les espaces au début et à
+        la fin de name et unit sont retirés avant validation et enregistrement.
       requestBody:
         required: true
         content:
@@ -86,7 +117,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Product"
         "400":
-          description: Corps vide ou champ invalide
+          description: Id non entier, corps absent, vide ou mal formé, champ inconnu (dont sku), champ à null ou invalide
           content:
             application/json:
               schema:
@@ -97,11 +128,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/InternalError"
     delete:
       summary: Supprimer un produit
       responses:
         "204":
           description: Produit supprimé
+        "400":
+          $ref: "#/components/responses/InvalidId"
         "404":
           description: Produit introuvable
           content:
@@ -114,6 +149,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/InternalError"
   /movements:
     get:
       summary: Lister les mouvements de stock
@@ -140,6 +177,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/InternalError"
     post:
       summary: Enregistrer un mouvement (entrée = réception, sortie = expédition)
       description: >
@@ -176,6 +215,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/InternalError"
   /stock:
     get:
       summary: Consulter le stock actuel de chaque produit
@@ -188,6 +229,8 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/StockLevel"
+        "500":
+          $ref: "#/components/responses/InternalError"
   /stock/alerts:
     get:
       summary: Lister les produits sous leur seuil d'alerte
@@ -200,7 +243,22 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/StockLevel"
+        "500":
+          $ref: "#/components/responses/InternalError"
 components:
+  responses:
+    InternalError:
+      description: Erreur interne du serveur
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    InvalidId:
+      description: L'id du chemin n'est pas un entier en base 10 ou dépasse la limite d'un int64
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
   schemas:
     Product:
       type: object
@@ -223,12 +281,15 @@ components:
           format: date-time
     NewProduct:
       type: object
+      additionalProperties: false
       required: [sku, name, unit]
+      description: Longueurs comptées en caractères, après retrait des espaces au début et à la fin.
       properties:
         sku:
           type: string
           minLength: 1
           maxLength: 50
+          description: Unique sans tenir compte de la casse
         name:
           type: string
           minLength: 1
@@ -244,7 +305,9 @@ components:
           default: 0
     ProductUpdate:
       type: object
+      additionalProperties: false
       minProperties: 1
+      description: Longueurs comptées en caractères, après retrait des espaces au début et à la fin.
       properties:
         name:
           type: string
@@ -286,6 +349,7 @@ components:
           format: date-time
     NewMovement:
       type: object
+      additionalProperties: false
       required: [productId, type, quantity]
       properties:
         productId:
