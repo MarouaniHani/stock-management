@@ -15,7 +15,7 @@ Tu es un développeur Go senior.
 - Routage : net/http avec les patterns de Go 1.22 (`mux.HandleFunc("GET /products/{id}", ...)`).
 - PostgreSQL avec pgx/v5 (pgxpool). Migrations SQL dans backend/migrations/.
 - Configuration par variables d'environnement (DATABASE_URL, PORT, par défaut 8080).
-- CORS autorisé pour http://localhost:5173 (le front Vite).
+- CORS autorisé pour http://localhost:8081 (le web Expo ; les applis natives n'envoient pas d'Origin).
 
 ## Architecture
 ```

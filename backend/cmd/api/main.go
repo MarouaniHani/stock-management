@@ -21,7 +21,7 @@ import (
 const (
 	defaultDatabaseURL = "postgres://app:app@localhost:5432/app?sslmode=disable"
 	defaultPort        = "8080"
-	allowedOrigin      = "http://localhost:5173"
+	allowedOrigin      = "http://localhost:8081" // web Expo (Metro)
 )
 
 func main() {
@@ -90,7 +90,7 @@ func openDB(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
-// cors autorise le front Vite et répond aux requêtes de pré-vérification.
+// cors autorise le front web Expo (les applis natives n'envoient pas d'Origin) et répond aux requêtes de pré-vérification.
 func cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Origin") == allowedOrigin {
