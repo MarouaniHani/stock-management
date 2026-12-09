@@ -7,5 +7,10 @@
 // colorScheme.set() dès l'arrivée du style, ce qui lève « Cannot manually set color
 // scheme, as dark mode is type 'media' ». En chargeant le CSS d'abord, le runtime voit
 // directement darkMode "media" et suit le schéma du système (prefers-color-scheme).
+//
+// L'ORDRE DE CES DEUX IMPORTS EST OBLIGATOIRE : ne pas les inverser, et ne pas
+// réimporter global.css ailleurs (ex. app/_layout.tsx). L'erreur vient d'un défaut de
+// react-native-css-interop 0.2.7 (set("system") lève même en mode "media") ; après une
+// mise à jour de NativeWind, vérifier si ce défaut est corrigé en amont.
 import "./global.css";
 import "expo-router/entry";

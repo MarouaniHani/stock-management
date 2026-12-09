@@ -33,12 +33,15 @@ Tu es un développeur React Native / Expo senior.
 ## Organisation
 ```
 frontend/
+  index.ts      (point d'entrée, "main" de package.json)
   app/          (routes Expo Router : _layout.tsx, index.tsx, products/[id].tsx…)
   src/
     api/        (client.ts, schema.ts, hooks par ressource)
     components/
     mocks/      (MSW, écrit par test-writer)
 ```
+- `global.css` (NativeWind) s'importe UNIQUEMENT dans `index.ts`, en premier, avant `import "expo-router/entry"`. Ne jamais le réimporter dans `app/_layout.tsx` ni inverser l'ordre : sur le web en dev, react-native-css-interop lèverait « Cannot manually set color scheme, as dark mode is type 'media' ».
+- Le mode sombre reste automatique (`darkMode: "media"` dans tailwind.config.js, `userInterfaceStyle: "automatic"` dans app.json) : ne jamais forcer le thème (`colorScheme.set`, `setColorScheme`, `Appearance.setColorScheme`).
 
 ## Tests
 - Écrits par test-writer avec jest-expo, @testing-library/react-native et MSW (serveur Node `msw/node`).
