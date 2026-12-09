@@ -25,15 +25,15 @@ Trois agents travaillent en TDD, et la commande `/feature` les enchaîne :
 5. Fais un commit avant chaque gros changement : c'est ton bouton « annuler ».
 
 ### Fin de matinée : un agent à la fois (environ 1 h 30)
-1. « Utilise l'agent test-writer pour écrire les tests back du endpoint GET /tasks. »
+1. « Utilise l'agent test-writer pour écrire les tests back du endpoint GET /products. »
    Lis les tests : sont-ils bons ? Lance `go test` pour les voir échouer.
 2. « Utilise l'agent backend-go pour faire passer ces tests. »
 3. Ouvre `.claude/agents/backend-go.md` et change une règle (par exemple, passer à chi), puis recommence. C'est en modifiant le prompt d'un agent que tu comprends comment il fonctionne.
 
 ### Après-midi : le pipeline complet (environ 2 h)
-1. `/feature Gestion des tâches : lister, créer, cocher, supprimer (voir openapi.yaml)`
+1. `/feature Gestion du stock : produits, entrées et sorties, stock actuel et alertes de seuil (voir openapi.yaml)`
 2. Observe les délégations aux agents, puis lance l'app (voir CLAUDE.md) et teste-la dans le navigateur.
-3. Ajoute une 2e fonctionnalité de ton choix, par exemple : `/feature Ajouter une date d'échéance aux tâches et un filtre "en retard"`
+3. Ajoute une 2e fonctionnalité de ton choix, par exemple : `/feature Filtrer l'historique des mouvements par période (dates de début et de fin)`
 
 ### Fin de journée : crée ton propre agent (environ 1 h)
 Avec `/agents` → « Create new agent », crée par exemple :

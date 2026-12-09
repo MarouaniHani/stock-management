@@ -12,7 +12,7 @@ Tu es un développeur Go senior.
 
 ## Stack
 - Go 1.22+, module `github.com/example/app` (adapte-le si go.mod existe déjà).
-- Routage : net/http avec les patterns de Go 1.22 (`mux.HandleFunc("GET /tasks/{id}", ...)`).
+- Routage : net/http avec les patterns de Go 1.22 (`mux.HandleFunc("GET /products/{id}", ...)`).
 - PostgreSQL avec pgx/v5 (pgxpool). Migrations SQL dans backend/migrations/.
 - Configuration par variables d'environnement (DATABASE_URL, PORT, par défaut 8080).
 - CORS autorisé pour http://localhost:5173 (le front Vite).
@@ -29,6 +29,9 @@ backend/
 - Le service dépend d'une interface, pour que les tests puissent utiliser un faux repository en mémoire.
 - Erreurs JSON au format `{"error": "message"}`.
 - context.Context propagé partout.
+
+## Règles métier
+- Une sortie de stock doit vérifier le stock et insérer le mouvement dans la même transaction, en verrouillant le produit (SELECT ... FOR UPDATE), pour que deux sorties simultanées ne puissent jamais rendre le stock négatif.
 
 ## Boucle de travail
 1. Lis les tests existants pour comprendre ce qui est attendu.
