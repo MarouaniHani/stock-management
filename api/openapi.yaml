@@ -1,44 +1,53 @@
 openapi: 3.0.3
 info:
-  title: Tasks API
+  title: Stock API
   version: 0.1.0
+  description: >
+    Gestion du stock d'un dépôt. Le stock d'un produit n'est jamais stocké :
+    il est calculé à partir des mouvements (somme des entrées moins somme des sorties).
 servers:
   - url: http://localhost:8080
 paths:
-  /tasks:
+  /products:
     get:
-      summary: Lister les tâches
+      summary: Lister les produits
       responses:
         "200":
-          description: Liste des tâches
+          description: Liste des produits, triés par SKU
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: "#/components/schemas/Task"
+                  $ref: "#/components/schemas/Product"
     post:
-      summary: Créer une tâche
+      summary: Créer un produit
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/NewTask"
+              $ref: "#/components/schemas/NewProduct"
       responses:
         "201":
-          description: Tâche créée
+          description: Produit créé
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Task"
+                $ref: "#/components/schemas/Product"
         "400":
-          description: Titre manquant ou trop long
+          description: Champ manquant ou invalide (SKU, nom, unité ou seuil)
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
-  /tasks/{id}:
+        "409":
+          description: SKU déjà utilisé par un autre produit
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /products/{id}:
     parameters:
       - name: id
         in: path
@@ -46,66 +55,277 @@ paths:
         schema:
           type: integer
           format: int64
+    get:
+      summary: Lire un produit
+      responses:
+        "200":
+          description: Le produit
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Product"
+        "404":
+          description: Produit introuvable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
     patch:
-      summary: Marquer une tâche comme faite ou non faite
+      summary: Modifier le nom, l'unité ou le seuil d'alerte d'un produit (le SKU ne change pas)
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [done]
-              properties:
-                done:
-                  type: boolean
+              $ref: "#/components/schemas/ProductUpdate"
       responses:
         "200":
-          description: Tâche mise à jour
+          description: Produit mis à jour
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Task"
+                $ref: "#/components/schemas/Product"
+        "400":
+          description: Corps vide ou champ invalide
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "404":
-          description: Tâche introuvable
+          description: Produit introuvable
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
     delete:
-      summary: Supprimer une tâche
+      summary: Supprimer un produit
       responses:
         "204":
-          description: Tâche supprimée
+          description: Produit supprimé
         "404":
-          description: Tâche introuvable
+          description: Produit introuvable
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "409":
+          description: Impossible de supprimer un produit qui a des mouvements
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /movements:
+    get:
+      summary: Lister les mouvements de stock
+      parameters:
+        - name: productId
+          in: query
+          required: false
+          description: Ne renvoyer que les mouvements de ce produit
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: Liste des mouvements, du plus récent au plus ancien (par date)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Movement"
+        "400":
+          description: productId invalide
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      summary: Enregistrer un mouvement (entrée = réception, sortie = expédition)
+      description: >
+        Les mouvements sont immuables : ils ne peuvent être ni modifiés ni supprimés.
+        Une sortie qui rendrait le stock du produit négatif est refusée (409).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewMovement"
+      responses:
+        "201":
+          description: Mouvement enregistré
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Movement"
+        "400":
+          description: Champ manquant ou invalide (type, quantité, date ou commentaire)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Produit introuvable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "Sortie refusée : le stock deviendrait négatif"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /stock:
+    get:
+      summary: Consulter le stock actuel de chaque produit
+      responses:
+        "200":
+          description: Stock actuel de tous les produits, triés par SKU
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StockLevel"
+  /stock/alerts:
+    get:
+      summary: Lister les produits sous leur seuil d'alerte
+      responses:
+        "200":
+          description: Produits dont le stock est inférieur ou égal au seuil d'alerte, triés par SKU
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StockLevel"
 components:
   schemas:
-    Task:
+    Product:
       type: object
-      required: [id, title, done, createdAt]
+      required: [id, sku, name, unit, minThreshold, createdAt]
       properties:
         id:
           type: integer
           format: int64
-        title:
+        sku:
           type: string
-        done:
-          type: boolean
+        name:
+          type: string
+        unit:
+          type: string
+        minThreshold:
+          type: integer
+          minimum: 0
         createdAt:
           type: string
           format: date-time
-    NewTask:
+    NewProduct:
       type: object
-      required: [title]
+      required: [sku, name, unit]
       properties:
-        title:
+        sku:
+          type: string
+          minLength: 1
+          maxLength: 50
+        name:
           type: string
           minLength: 1
           maxLength: 200
+        unit:
+          type: string
+          minLength: 1
+          maxLength: 20
+          example: pièce
+        minThreshold:
+          type: integer
+          minimum: 0
+          default: 0
+    ProductUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        unit:
+          type: string
+          minLength: 1
+          maxLength: 20
+        minThreshold:
+          type: integer
+          minimum: 0
+    MovementType:
+      type: string
+      enum: [in, out]
+      description: "in = entrée (réception), out = sortie (expédition)"
+    Movement:
+      type: object
+      required: [id, productId, type, quantity, date, createdAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        productId:
+          type: integer
+          format: int64
+        type:
+          $ref: "#/components/schemas/MovementType"
+        quantity:
+          type: integer
+          minimum: 1
+        date:
+          type: string
+          format: date-time
+        comment:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    NewMovement:
+      type: object
+      required: [productId, type, quantity]
+      properties:
+        productId:
+          type: integer
+          format: int64
+        type:
+          $ref: "#/components/schemas/MovementType"
+        quantity:
+          type: integer
+          minimum: 1
+        date:
+          type: string
+          format: date-time
+          description: Date du mouvement ; la date actuelle si absente
+        comment:
+          type: string
+          maxLength: 500
+    StockLevel:
+      type: object
+      required: [productId, sku, name, unit, minThreshold, quantity, belowThreshold]
+      properties:
+        productId:
+          type: integer
+          format: int64
+        sku:
+          type: string
+        name:
+          type: string
+        unit:
+          type: string
+        minThreshold:
+          type: integer
+          minimum: 0
+        quantity:
+          type: integer
+          minimum: 0
+          description: Somme des entrées moins somme des sorties
+        belowThreshold:
+          type: boolean
+          description: Vrai si quantity <= minThreshold
     Error:
       type: object
       required: [error]
