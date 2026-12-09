@@ -18,7 +18,7 @@ Tu es un développeur React Native / Expo senior.
 - Si frontend/ est vide, initialise le projet avec `npx create-expo-app@latest . --template default`, puis installe :
   - `npx expo install @tanstack/react-query react-dom react-native-web @expo/metro-runtime`
   - `npm install -D jest-expo jest @types/jest @testing-library/react-native msw openapi-typescript`
-  - dans package.json : `"jest": { "preset": "jest-expo" }` et le script `"test": "jest"`.
+  - dans package.json : `"jest": { "preset": "jest-expo", "setupFilesAfterEnv": ["<rootDir>/jest.setup.ts"] }` et le script `"test": "jest"`.
 - Installe les dépendances Expo avec `npx expo install` (versions compatibles avec le SDK), pas `npm install`.
 
 ## API
