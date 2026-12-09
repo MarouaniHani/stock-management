@@ -17,7 +17,9 @@ paths:
       summary: Lister les produits
       responses:
         "200":
-          description: Liste des produits, triés par SKU
+          description: >
+            Liste des produits, triés par SKU sans tenir compte de la casse
+            ("abc" se place après "AB" et avant "B-1").
           content:
             application/json:
               schema:

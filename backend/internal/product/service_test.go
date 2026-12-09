@@ -252,6 +252,54 @@ func TestService_List_SortedBySKU(t *testing.T) {
 	}
 }
 
+// Le tri par SKU ne tient pas compte de la casse : "abc" se place après "AB"
+// et avant "B-1" (un tri sensible à la casse donnerait "AB", "B-1", "abc").
+func TestService_List_SortedBySKU_CaseInsensitive(t *testing.T) {
+	tests := []struct {
+		name   string
+		seeded []string
+		want   []string
+	}{
+		{
+			name:   "minuscules et majuscules mêlées",
+			seeded: []string{"B-1", "abc", "AB"},
+			want:   []string{"AB", "abc", "B-1"},
+		},
+		{
+			name:   "autre ordre d'insertion",
+			seeded: []string{"abc", "B-1", "AB"},
+			want:   []string{"AB", "abc", "B-1"},
+		},
+		{
+			name:   "minuscules intercalées entre majuscules",
+			seeded: []string{"Z-9", "b-2", "a-1", "C-3"},
+			want:   []string{"a-1", "b-2", "C-3", "Z-9"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newFakeRepository()
+			for _, sku := range tt.seeded {
+				repo.seed(sku, "Produit "+sku, "pièce", 0)
+			}
+			svc := NewService(repo)
+
+			got, err := svc.List(context.Background())
+			if err != nil {
+				t.Fatalf("erreur inattendue : %v", err)
+			}
+			if len(got) != len(tt.want) {
+				t.Fatalf("%d produits, attendu %d", len(got), len(tt.want))
+			}
+			for i, sku := range tt.want {
+				if got[i].SKU != sku {
+					t.Errorf("produit[%d].SKU = %q, attendu %q", i, got[i].SKU, sku)
+				}
+			}
+		})
+	}
+}
+
 func TestService_List_Empty(t *testing.T) {
 	svc := NewService(newFakeRepository())
 	got, err := svc.List(context.Background())

@@ -156,6 +156,35 @@ func TestHandler_ListProducts_SortedBySKU(t *testing.T) {
 	}
 }
 
+// GET /products trie par SKU sans tenir compte de la casse (contrat OpenAPI) ;
+// la casse d'origine du SKU est conservée dans la réponse.
+func TestHandler_ListProducts_SortedBySKU_CaseInsensitive(t *testing.T) {
+	repo := newFakeRepository()
+	repo.seed("B-1", "Boulon", "boîte", 0)
+	repo.seed("abc", "Agrafe", "pièce", 0)
+	repo.seed("AB", "Ampoule", "pièce", 0)
+	h := newTestServer(repo)
+
+	rec := doRequest(t, h, http.MethodGet, "/products", "")
+
+	assertStatus(t, rec, http.StatusOK)
+	assertJSONContentType(t, rec)
+	var list []map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatalf("corps non JSON tableau : %v", err)
+	}
+	want := []string{"AB", "abc", "B-1"}
+	if len(list) != len(want) {
+		t.Fatalf("%d produits, attendu %d", len(list), len(want))
+	}
+	for i, sku := range want {
+		assertProductJSON(t, list[i])
+		if list[i]["sku"] != sku {
+			t.Errorf("produit[%d].sku = %v, attendu %s", i, list[i]["sku"], sku)
+		}
+	}
+}
+
 // ---------- panne du dépôt : 500 + schéma Error sur tous les endpoints ----------
 
 func TestHandler_RepositoryFailure_Returns500(t *testing.T) {

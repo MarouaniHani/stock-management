@@ -1,5 +1,7 @@
 # Projet : gestion de stock d'un dépôt (Go + React)
 
+Réponds toujours en français.
+
 ## Organisation
 - `api/openapi.yaml` : le contrat de l'API, source de vérité entre le back et le front.
 - `backend/` : API Go (agent `backend-go`).
