@@ -944,3 +944,165 @@ func TestHandler_MethodNotAllowed(t *testing.T) {
 		}
 	}
 }
+
+// ---------- caractère U+0000 (NUL) => 400 ----------
+
+// Les corps contiennent la séquence d'échappement JSON \u0000 (un octet NUL brut
+// serait déjà du JSON invalide).
+func TestHandler_CreateProduct_RejectsNUL(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+	}{
+		{"sku avec NUL", `{"sku":"VIS\u0000001","name":"Vis","unit":"pièce"}`},
+		{"sku NUL seul", `{"sku":"\u0000","name":"Vis","unit":"pièce"}`},
+		{"sku NUL entouré d'espaces", `{"sku":"  \u0000  ","name":"Vis","unit":"pièce"}`},
+		{"nom avec NUL", `{"sku":"VIS-001","name":"Vis\u0000inox","unit":"pièce"}`},
+		{"nom NUL seul", `{"sku":"VIS-001","name":"\u0000","unit":"pièce"}`},
+		{"nom NUL entouré d'espaces", `{"sku":"VIS-001","name":"\t\u0000\n","unit":"pièce"}`},
+		{"unité avec NUL", `{"sku":"VIS-001","name":"Vis","unit":"kg\u0000"}`},
+		{"unité NUL seul", `{"sku":"VIS-001","name":"Vis","unit":"\u0000"}`},
+		{"unité NUL entouré d'espaces", `{"sku":"VIS-001","name":"Vis","unit":" \u0000 ","minThreshold":2}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newFakeRepository()
+			h := newTestServer(repo)
+
+			rec := doRequest(t, h, http.MethodPost, "/products", tt.body)
+
+			assertStatus(t, rec, http.StatusBadRequest)
+			assertErrorBody(t, rec)
+			if repo.createCalls != 0 {
+				t.Errorf("une valeur contenant U+0000 ne doit pas atteindre le dépôt (createCalls = %d)", repo.createCalls)
+			}
+			if len(repo.products) != 0 {
+				t.Errorf("aucun produit ne doit être créé")
+			}
+		})
+	}
+}
+
+func TestHandler_UpdateProduct_RejectsNUL(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+	}{
+		{"nom avec NUL", `{"name":"Vis\u0000inox"}`},
+		{"nom NUL seul", `{"name":"\u0000"}`},
+		{"nom NUL entouré d'espaces", `{"name":"   \u0000   "}`},
+		{"unité avec NUL", `{"unit":"k\u0000g"}`},
+		{"unité NUL seul", `{"unit":"\u0000"}`},
+		{"unité NUL entouré d'espaces", `{"unit":"\r\n\u0000 "}`},
+		{"nom valide et unité avec NUL", `{"name":"Vis inox","unit":"kg\u0000","minThreshold":3}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newFakeRepository()
+			p := repo.seed("VIS-001", "Vis", "pièce", 10)
+			h := newTestServer(repo)
+
+			rec := doRequest(t, h, http.MethodPatch, fmt.Sprintf("/products/%d", p.ID), tt.body)
+
+			assertStatus(t, rec, http.StatusBadRequest)
+			assertErrorBody(t, rec)
+			if repo.updateCalls != 0 {
+				t.Errorf("une valeur contenant U+0000 ne doit pas atteindre le dépôt (updateCalls = %d)", repo.updateCalls)
+			}
+			stored, _ := repo.Get(t.Context(), p.ID)
+			if stored != p {
+				t.Errorf("le produit ne doit pas être modifié : %+v", stored)
+			}
+		})
+	}
+}
+
+// ---------- champ présent deux fois => 400 ----------
+
+func TestHandler_CreateProduct_DuplicateField(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+	}{
+		{"sku en double (valeurs différentes)", `{"sku":"A","sku":"B","name":"Vis","unit":"pièce"}`},
+		{"sku en double (même valeur)", `{"sku":"A","name":"Vis","unit":"pièce","sku":"A"}`},
+		{"name en double", `{"sku":"A","name":"Vis","name":"Écrou","unit":"pièce"}`},
+		{"unit en double", `{"sku":"A","name":"Vis","unit":"pièce","unit":"kg"}`},
+		{"minThreshold en double", `{"sku":"A","name":"Vis","unit":"pièce","minThreshold":1,"minThreshold":2}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newFakeRepository()
+			h := newTestServer(repo)
+
+			rec := doRequest(t, h, http.MethodPost, "/products", tt.body)
+
+			assertStatus(t, rec, http.StatusBadRequest)
+			assertErrorBody(t, rec)
+			if repo.createCalls != 0 {
+				t.Errorf("un corps avec champ en double ne doit pas atteindre le dépôt (createCalls = %d)", repo.createCalls)
+			}
+		})
+	}
+}
+
+func TestHandler_UpdateProduct_DuplicateField(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+	}{
+		{"name en double (valeurs différentes)", `{"name":"a","name":"b"}`},
+		{"name en double (même valeur)", `{"name":"Vis inox","name":"Vis inox"}`},
+		{"unit en double", `{"unit":"kg","minThreshold":1,"unit":"g"}`},
+		{"minThreshold en double", `{"minThreshold":1,"minThreshold":2}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newFakeRepository()
+			p := repo.seed("VIS-001", "Vis", "pièce", 10)
+			h := newTestServer(repo)
+
+			rec := doRequest(t, h, http.MethodPatch, fmt.Sprintf("/products/%d", p.ID), tt.body)
+
+			assertStatus(t, rec, http.StatusBadRequest)
+			assertErrorBody(t, rec)
+			if repo.updateCalls != 0 {
+				t.Errorf("un corps avec champ en double ne doit pas atteindre le dépôt (updateCalls = %d)", repo.updateCalls)
+			}
+		})
+	}
+}
+
+// ---------- erreur de sérialisation JSON => vrai 500 ----------
+
+// Si la réponse ne peut pas être sérialisée (createdAt hors de [0, 9999], que
+// encoding/json refuse), le handler doit répondre 500 avec un corps d'erreur
+// JSON, et non un 2xx au corps vide ou tronqué.
+func TestHandler_SerializationError_Returns500(t *testing.T) {
+	tests := []struct {
+		name   string
+		method string
+		path   func(id int64) string
+		body   string
+	}{
+		{"GET /products", http.MethodGet, func(int64) string { return "/products" }, ""},
+		{"GET /products/{id}", http.MethodGet, func(id int64) string { return fmt.Sprintf("/products/%d", id) }, ""},
+		{"PATCH /products/{id}", http.MethodPatch, func(id int64) string { return fmt.Sprintf("/products/%d", id) }, `{"minThreshold":3}`},
+	}
+	for _, year := range []int{10000, -1} {
+		for _, tt := range tests {
+			t.Run(fmt.Sprintf("%s (année %d)", tt.name, year), func(t *testing.T) {
+				repo := newFakeRepository()
+				repo.seed("A-OK", "Correct", "pièce", 0)
+				p := repo.seed("B-KO", "Date hors bornes", "pièce", 0)
+				repo.products[repo.find(p.ID)].CreatedAt = time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC)
+				h := newTestServer(repo)
+
+				rec := doRequest(t, h, tt.method, tt.path(p.ID), tt.body)
+
+				assertStatus(t, rec, http.StatusInternalServerError)
+				assertErrorBody(t, rec)
+			})
+		}
+	}
+}

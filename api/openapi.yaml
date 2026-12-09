@@ -9,6 +9,8 @@ info:
     sont sensibles à la casse : "SKU" ou "Name" sont des champs inconnus.
     Quand des espaces sont retirés autour d'une valeur, il s'agit de tous les caractères
     d'espacement Unicode (espace, tabulation, retour à la ligne, espace insécable, etc.).
+    Un champ présent deux fois dans un même corps donne 400. Une chaîne qui contient
+    le caractère U+0000 (NUL) donne 400, quel que soit le champ (sku, name, unit, comment).
 servers:
   - url: http://localhost:8080
 paths:
@@ -160,13 +162,18 @@ paths:
         - name: productId
           in: query
           required: false
-          description: Ne renvoyer que les mouvements de ce produit
+          description: >
+            Ne renvoyer que les mouvements de ce produit. Une valeur vide, qui n'est pas
+            un entier en base 10 ou qui dépasse la limite d'un int64 donne 400. Un id
+            qui ne correspond à aucun produit (y compris nul ou négatif) donne une liste vide.
           schema:
             type: integer
             format: int64
       responses:
         "200":
-          description: Liste des mouvements, du plus récent au plus ancien (par date)
+          description: >
+            Liste des mouvements, du plus récent au plus ancien par date ; à date égale,
+            du plus grand id au plus petit.
           content:
             application/json:
               schema:
@@ -174,7 +181,7 @@ paths:
                 items:
                   $ref: "#/components/schemas/Movement"
         "400":
-          description: productId invalide
+          description: productId vide, non entier ou hors limite int64
           content:
             application/json:
               schema:
@@ -185,7 +192,14 @@ paths:
       summary: Enregistrer un mouvement (entrée = réception, sortie = expédition)
       description: >
         Les mouvements sont immuables : ils ne peuvent être ni modifiés ni supprimés.
-        Une sortie qui rendrait le stock du produit négatif est refusée (409).
+        Une sortie qui rendrait le stock actuel du produit négatif est refusée (409).
+        Le contrôle porte sur le stock total (toutes dates confondues), pas sur le stock
+        à la date du mouvement. Il est garanti même en cas de requêtes simultanées :
+        le stock ne devient jamais négatif.
+        Un champ à null donne 400. Les espaces au début et à la fin du commentaire sont
+        retirés ; un commentaire vide après retrait est traité comme absent.
+        Ordre des contrôles : corps et champs (400), puis existence du produit (404),
+        puis stock suffisant (409).
       requestBody:
         required: true
         content:
@@ -200,13 +214,15 @@ paths:
               schema:
                 $ref: "#/components/schemas/Movement"
         "400":
-          description: Champ manquant ou invalide (type, quantité, date ou commentaire)
+          description: >
+            Corps absent ou mal formé, champ inconnu, champ manquant, à null ou invalide
+            (productId, type, quantité, date ou commentaire)
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "404":
-          description: Produit introuvable
+          description: Aucun produit ne correspond à productId (y compris nul ou négatif)
           content:
             application/json:
               schema:
@@ -224,7 +240,9 @@ paths:
       summary: Consulter le stock actuel de chaque produit
       responses:
         "200":
-          description: Stock actuel de tous les produits, triés par SKU
+          description: >
+            Stock actuel de tous les produits, y compris ceux sans mouvement (quantité 0),
+            triés par SKU sans tenir compte de la casse.
           content:
             application/json:
               schema:
@@ -238,7 +256,10 @@ paths:
       summary: Lister les produits sous leur seuil d'alerte
       responses:
         "200":
-          description: Produits dont le stock est inférieur ou égal au seuil d'alerte, triés par SKU
+          description: >
+            Produits dont le seuil d'alerte est strictement positif et dont le stock est
+            inférieur ou égal à ce seuil (belowThreshold vrai), triés par SKU sans tenir
+            compte de la casse. Un seuil à 0 signifie « pas d'alerte ».
           content:
             application/json:
               schema:
@@ -341,11 +362,13 @@ components:
         quantity:
           type: integer
           minimum: 1
+          maximum: 1000000000
         date:
           type: string
           format: date-time
         comment:
           type: string
+          description: Absent si aucun commentaire n'a été fourni
         createdAt:
           type: string
           format: date-time
@@ -357,18 +380,27 @@ components:
         productId:
           type: integer
           format: int64
+          description: Doit désigner un produit existant (sinon 404) ; un entier strict, sinon 400
         type:
           $ref: "#/components/schemas/MovementType"
         quantity:
           type: integer
           minimum: 1
+          maximum: 1000000000
+          description: Entier strict (1.5 ou "3" donnent 400)
         date:
           type: string
           format: date-time
-          description: Date du mouvement ; la date actuelle si absente
+          description: >
+            Date du mouvement au format RFC 3339 avec fuseau horaire (sinon 400) ;
+            la date actuelle si absente. Une date antérieure au 1900-01-01T00:00:00Z
+            (comparée en UTC, après prise en compte du fuseau) donne 400. Les autres dates
+            passées sont acceptées ; une date postérieure de plus de 5 minutes à l'heure du
+            serveur donne 400 (la tolérance de 5 minutes couvre les écarts d'horloge).
         comment:
           type: string
           maxLength: 500
+          description: Longueur comptée en caractères, après retrait des espaces au début et à la fin
     StockLevel:
       type: object
       required: [productId, sku, name, unit, minThreshold, quantity, belowThreshold]
@@ -391,7 +423,7 @@ components:
           description: Somme des entrées moins somme des sorties
         belowThreshold:
           type: boolean
-          description: Vrai si quantity <= minThreshold
+          description: Vrai si minThreshold > 0 et quantity <= minThreshold
     Error:
       type: object
       required: [error]

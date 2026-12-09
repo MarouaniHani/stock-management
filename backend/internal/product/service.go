@@ -112,10 +112,13 @@ func (s *Service) Delete(ctx context.Context, id int64) error {
 }
 
 // validateText vérifie qu'une valeur déjà nettoyée est non vide et ne dépasse
-// pas max caractères.
+// pas max caractères, sans caractère U+0000.
 func validateText(field, v string, max int) error {
 	if v == "" {
 		return fmt.Errorf("%w : %s est obligatoire", ErrInvalidInput, field)
+	}
+	if strings.ContainsRune(v, 0) {
+		return fmt.Errorf("%w : %s ne doit pas contenir le caractère U+0000", ErrInvalidInput, field)
 	}
 	if utf8.RuneCountInString(v) > max {
 		return fmt.Errorf("%w : %s dépasse %d caractères", ErrInvalidInput, field, max)

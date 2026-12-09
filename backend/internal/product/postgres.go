@@ -22,8 +22,11 @@ func NewPostgresRepository(pool *pgxpool.Pool) *PostgresRepository {
 
 const productColumns = "id, sku, name, unit, min_threshold, created_at"
 
-// uniqueViolation est le code SQLSTATE d'une violation de contrainte d'unicité.
-const uniqueViolation = "23505"
+// Codes SQLSTATE traduits en erreurs du domaine.
+const (
+	uniqueViolation     = "23505" // violation de contrainte d'unicité
+	foreignKeyViolation = "23503" // violation de clé étrangère
+)
 
 func scanProduct(row pgx.Row) (Product, error) {
 	var p Product
@@ -93,10 +96,10 @@ func (r *PostgresRepository) Update(ctx context.Context, id int64, u ProductUpda
 	return p, nil
 }
 
-// Delete supprime un produit ; ErrNotFound si absent.
+// Delete supprime un produit ; ErrNotFound si absent, ErrHasMovements s'il a
+// des mouvements de stock (la clé étrangère de movements, sans CASCADE,
+// refuse la suppression).
 func (r *PostgresRepository) Delete(ctx context.Context, id int64) error {
-	// TODO : renvoyer ErrHasMovements quand la table des mouvements de stock
-	// existera (violation de clé étrangère 23503, ou vérification préalable).
 	tag, err := r.pool.Exec(ctx, "DELETE FROM products WHERE id = $1", id)
 	if err != nil {
 		return mapError("suppression du produit", err)
@@ -113,8 +116,13 @@ func mapError(op string, err error) error {
 		return ErrNotFound
 	}
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation {
-		return ErrDuplicateSKU
+	if errors.As(err, &pgErr) {
+		switch pgErr.Code {
+		case uniqueViolation:
+			return ErrDuplicateSKU
+		case foreignKeyViolation:
+			return ErrHasMovements
+		}
 	}
 	return fmt.Errorf("%s : %w", op, err)
 }

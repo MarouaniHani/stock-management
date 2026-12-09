@@ -258,10 +258,19 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
 }
 
+// writeJSON sérialise v avant d'envoyer l'en-tête : une erreur de
+// sérialisation donne une réponse 500 propre plutôt qu'un corps tronqué.
 func writeJSON(w http.ResponseWriter, status int, v any) {
+	body, err := json.Marshal(v)
+	if err != nil {
+		log.Printf("product: sérialisation de la réponse : %v", err)
+		status = http.StatusInternalServerError
+		body = []byte(`{"error":"erreur interne"}`)
+	}
+	body = append(body, '\n')
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(v); err != nil {
+	if _, err := w.Write(body); err != nil {
 		log.Printf("product: écriture de la réponse : %v", err)
 	}
 }

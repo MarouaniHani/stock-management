@@ -276,6 +276,45 @@ func TestPostgresRepository_Delete(t *testing.T) {
 			t.Errorf("Delete(id inexistant) : erreur = %v, attendu ErrNotFound", err)
 		}
 	})
+
+	// Un produit qui a des mouvements de stock ne peut pas être supprimé (409).
+	// Le mouvement est inséré par SQL direct dans la table movements (migration
+	// des mouvements : colonnes product_id, type, quantity, date).
+	t.Run("produit avec mouvements", func(t *testing.T) {
+		r := newTestPostgresRepository(t)
+		ctx := context.Background()
+		withMvt := mustCreate(t, r, NewProduct{SKU: "AVEC-MVT", Name: "Avec mouvement", Unit: "pièce", MinThreshold: 0})
+		without := mustCreate(t, r, NewProduct{SKU: "SANS-MVT", Name: "Sans mouvement", Unit: "pièce", MinThreshold: 0})
+
+		if _, err := r.pool.Exec(ctx,
+			"INSERT INTO movements (product_id, type, quantity, date) VALUES ($1, 'in', 5, now())",
+			withMvt.ID); err != nil {
+			t.Fatalf("insertion d'un mouvement : %v", err)
+		}
+
+		if err := r.Delete(ctx, withMvt.ID); !errors.Is(err, ErrHasMovements) {
+			t.Fatalf("Delete(produit avec mouvements) : erreur = %v, attendu ErrHasMovements", err)
+		}
+		// Le produit et son mouvement sont toujours là.
+		if _, err := r.Get(ctx, withMvt.ID); err != nil {
+			t.Errorf("Get après refus de suppression : erreur inattendue %v", err)
+		}
+		var n int
+		if err := r.pool.QueryRow(ctx, "SELECT count(*) FROM movements WHERE product_id = $1", withMvt.ID).Scan(&n); err != nil {
+			t.Fatalf("comptage des mouvements : %v", err)
+		}
+		if n != 1 {
+			t.Errorf("%d mouvement(s) pour le produit, attendu 1 (aucune suppression en cascade)", n)
+		}
+		// Un autre produit sans mouvement reste supprimable.
+		if err := r.Delete(ctx, without.ID); err != nil {
+			t.Errorf("Delete(produit sans mouvement) : erreur inattendue %v", err)
+		}
+		// Un id inexistant reste ErrNotFound.
+		if err := r.Delete(ctx, 4242); !errors.Is(err, ErrNotFound) {
+			t.Errorf("Delete(id inexistant) : erreur = %v, attendu ErrNotFound", err)
+		}
+	})
 }
 
 func TestPostgresRepository_List(t *testing.T) {
@@ -335,4 +374,47 @@ func skus(ps []Product) []string {
 		out[i] = p.SKU
 	}
 	return out
+}
+
+// Une valeur contenant U+0000 est refusée par le service (ErrInvalidInput) et
+// n'atteint jamais PostgreSQL (qui répondrait SQLSTATE 22021, soit un 500).
+func TestPostgresService_RejectsNUL_NeverReachesDB(t *testing.T) {
+	repo := newTestPostgresRepository(t)
+	svc := NewService(repo)
+	ctx := context.Background()
+
+	creates := []NewProduct{
+		{SKU: "NUL\u0000SKU", Name: "Vis", Unit: "pièce"},
+		{SKU: "NUL-NAME", Name: "Vis\u0000", Unit: "pièce"},
+		{SKU: "NUL-UNIT", Name: "Vis", Unit: " \u0000 "},
+	}
+	for _, np := range creates {
+		if _, err := svc.Create(ctx, np); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("Create(%+q) : erreur = %v, attendu ErrInvalidInput", []string{np.SKU, np.Name, np.Unit}, err)
+		}
+	}
+	var n int
+	if err := repo.pool.QueryRow(ctx, "SELECT count(*) FROM products").Scan(&n); err != nil {
+		t.Fatalf("comptage des produits : %v", err)
+	}
+	if n != 0 {
+		t.Errorf("%d produit(s) en base, attendu 0", n)
+	}
+
+	p := mustCreate(t, repo, NewProduct{SKU: "VIS-001", Name: "Vis", Unit: "pièce", MinThreshold: 5})
+	updates := []ProductUpdate{
+		{Name: strPtr("Vis\u0000inox")},
+		{Unit: strPtr("\u0000")},
+		{Name: strPtr("Vis inox"), Unit: strPtr("kg\u0000")},
+	}
+	for _, u := range updates {
+		if _, err := svc.Update(ctx, p.ID, u); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("Update : erreur = %v, attendu ErrInvalidInput", err)
+		}
+	}
+	got, err := repo.Get(ctx, p.ID)
+	if err != nil {
+		t.Fatalf("Get : %v", err)
+	}
+	assertSameProduct(t, "après modifications refusées", got, p)
 }

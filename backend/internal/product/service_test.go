@@ -580,3 +580,68 @@ func TestService_PropagatesRepositoryErrors(t *testing.T) {
 		t.Errorf("Delete : erreur = %v, attendu %v", err, boom)
 	}
 }
+
+// ---------- caractère U+0000 (NUL) => ErrInvalidInput, sans appel au dépôt ----------
+
+func TestService_Create_RejectsNUL(t *testing.T) {
+	tests := []struct {
+		name  string
+		input NewProduct
+	}{
+		{"sku avec NUL au milieu", NewProduct{SKU: "VIS\u0000001", Name: "Vis", Unit: "pièce"}},
+		{"sku NUL seul", NewProduct{SKU: "\u0000", Name: "Vis", Unit: "pièce"}},
+		{"sku NUL entouré d'espaces", NewProduct{SKU: "  \u0000  ", Name: "Vis", Unit: "pièce"}},
+		{"nom avec NUL au milieu", NewProduct{SKU: "VIS-001", Name: "Vis\u0000inox", Unit: "pièce"}},
+		{"nom NUL seul", NewProduct{SKU: "VIS-001", Name: "\u0000", Unit: "pièce"}},
+		{"nom NUL entouré d'espaces", NewProduct{SKU: "VIS-001", Name: "\t\u0000\n", Unit: "pièce"}},
+		{"unité avec NUL à la fin", NewProduct{SKU: "VIS-001", Name: "Vis", Unit: "kg\u0000"}},
+		{"unité NUL seul", NewProduct{SKU: "VIS-001", Name: "Vis", Unit: "\u0000"}},
+		{"unité NUL entouré d'espaces", NewProduct{SKU: "VIS-001", Name: "Vis", Unit: " \u0000 "}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newFakeRepository()
+			svc := NewService(repo)
+
+			_, err := svc.Create(context.Background(), tt.input)
+
+			if !errors.Is(err, ErrInvalidInput) {
+				t.Fatalf("Create(%+q) : erreur = %v, attendu ErrInvalidInput", []string{tt.input.SKU, tt.input.Name, tt.input.Unit}, err)
+			}
+			if repo.createCalls != 0 {
+				t.Errorf("une valeur contenant U+0000 ne doit pas atteindre le dépôt (createCalls = %d)", repo.createCalls)
+			}
+		})
+	}
+}
+
+func TestService_Update_RejectsNUL(t *testing.T) {
+	tests := []struct {
+		name  string
+		input ProductUpdate
+	}{
+		{"nom avec NUL au milieu", ProductUpdate{Name: strPtr("Vis\u0000inox")}},
+		{"nom NUL seul", ProductUpdate{Name: strPtr("\u0000")}},
+		{"nom NUL entouré d'espaces", ProductUpdate{Name: strPtr("  \u0000  ")}},
+		{"unité avec NUL", ProductUpdate{Unit: strPtr("k\u0000g")}},
+		{"unité NUL seul", ProductUpdate{Unit: strPtr("\u0000")}},
+		{"unité NUL entouré d'espaces", ProductUpdate{Unit: strPtr("\r\n\u0000 ")}},
+		{"nom valide et unité avec NUL", ProductUpdate{Name: strPtr("Vis inox"), Unit: strPtr("kg\u0000"), MinThreshold: intPtr(3)}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newFakeRepository()
+			p := repo.seed("VIS-001", "Vis", "pièce", 10)
+			svc := NewService(repo)
+
+			_, err := svc.Update(context.Background(), p.ID, tt.input)
+
+			if !errors.Is(err, ErrInvalidInput) {
+				t.Fatalf("Update : erreur = %v, attendu ErrInvalidInput", err)
+			}
+			if repo.updateCalls != 0 {
+				t.Errorf("une valeur contenant U+0000 ne doit pas atteindre le dépôt (updateCalls = %d)", repo.updateCalls)
+			}
+		})
+	}
+}

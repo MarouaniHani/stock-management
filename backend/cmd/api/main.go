@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/MarouaniHani/stock-management/backend/internal/db"
+	"github.com/MarouaniHani/stock-management/backend/internal/movement"
 	"github.com/MarouaniHani/stock-management/backend/internal/product"
 )
 
@@ -41,6 +42,7 @@ func run() error {
 
 	mux := http.NewServeMux()
 	product.NewHandler(product.NewService(product.NewPostgresRepository(pool))).RegisterRoutes(mux)
+	movement.NewHandler(movement.NewService(movement.NewPostgresRepository(pool), time.Now)).RegisterRoutes(mux)
 
 	srv := &http.Server{
 		Addr:              ":" + getenv("PORT", defaultPort),
