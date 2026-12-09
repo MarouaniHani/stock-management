@@ -645,3 +645,93 @@ func TestService_Update_RejectsNUL(t *testing.T) {
 		})
 	}
 }
+
+// minThreshold est borné à 2147483647 (limite d'un int32, maximum du contrat).
+// Au-delà : ErrInvalidInput, sans appel au dépôt (sinon PostgreSQL renverrait
+// SQLSTATE 22003, soit un 500).
+const maxThreshold = 2147483647
+
+func TestService_Create_ThresholdUpperBound(t *testing.T) {
+	tests := []struct {
+		name      string
+		threshold int
+		wantErr   error
+	}{
+		{name: "2147483647 accepté (borne incluse)", threshold: maxThreshold},
+		{name: "2147483648 refusé", threshold: maxThreshold + 1, wantErr: ErrInvalidInput},
+		{name: "4294967296 refusé", threshold: 4294967296, wantErr: ErrInvalidInput},
+		{name: "9223372036854775807 refusé", threshold: 9223372036854775807, wantErr: ErrInvalidInput},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newFakeRepository()
+			svc := NewService(repo)
+
+			got, err := svc.Create(context.Background(), NewProduct{SKU: "VIS-001", Name: "Vis", Unit: "pièce", MinThreshold: tt.threshold})
+
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("erreur = %v, attendu %v", err, tt.wantErr)
+				}
+				if repo.createCalls != 0 {
+					t.Errorf("le dépôt ne doit pas être appelé pour un seuil hors borne (createCalls = %d)", repo.createCalls)
+				}
+				if len(repo.products) != 0 {
+					t.Errorf("aucun produit ne doit être enregistré : %+v", repo.products)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("erreur inattendue : %v", err)
+			}
+			if got.MinThreshold != tt.threshold {
+				t.Errorf("minThreshold renvoyé = %d, attendu %d", got.MinThreshold, tt.threshold)
+			}
+			if len(repo.products) != 1 || repo.products[0].MinThreshold != tt.threshold {
+				t.Errorf("produit enregistré = %+v, attendu minThreshold=%d", repo.products, tt.threshold)
+			}
+		})
+	}
+}
+
+func TestService_Update_ThresholdUpperBound(t *testing.T) {
+	tests := []struct {
+		name    string
+		update  ProductUpdate
+		wantErr error
+		want    int
+	}{
+		{name: "2147483647 accepté (borne incluse)", update: ProductUpdate{MinThreshold: intPtr(maxThreshold)}, want: maxThreshold},
+		{name: "2147483648 refusé", update: ProductUpdate{MinThreshold: intPtr(maxThreshold + 1)}, wantErr: ErrInvalidInput},
+		{name: "9223372036854775807 refusé", update: ProductUpdate{MinThreshold: intPtr(9223372036854775807)}, wantErr: ErrInvalidInput},
+		{name: "nom valide et seuil 2147483648", update: ProductUpdate{Name: strPtr("Vis inox"), MinThreshold: intPtr(maxThreshold + 1)}, wantErr: ErrInvalidInput},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newFakeRepository()
+			p := repo.seed("VIS-001", "Vis", "pièce", 10)
+			svc := NewService(repo)
+
+			got, err := svc.Update(context.Background(), p.ID, tt.update)
+
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("erreur = %v, attendu %v", err, tt.wantErr)
+				}
+				if repo.updateCalls != 0 {
+					t.Errorf("le dépôt ne doit pas être appelé pour un seuil hors borne (updateCalls = %d)", repo.updateCalls)
+				}
+				if repo.products[0] != p {
+					t.Errorf("le produit ne doit pas être modifié : %+v", repo.products[0])
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("erreur inattendue : %v", err)
+			}
+			if got.MinThreshold != tt.want || repo.products[0].MinThreshold != tt.want {
+				t.Errorf("minThreshold renvoyé = %d, enregistré = %d, attendu %d", got.MinThreshold, repo.products[0].MinThreshold, tt.want)
+			}
+		})
+	}
+}

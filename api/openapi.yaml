@@ -299,6 +299,7 @@ components:
         minThreshold:
           type: integer
           minimum: 0
+          maximum: 2147483647
         createdAt:
           type: string
           format: date-time
@@ -325,6 +326,8 @@ components:
         minThreshold:
           type: integer
           minimum: 0
+          maximum: 2147483647
+          description: Au-delà de 2147483647 (limite d'un int32), la requête donne 400
           default: 0
     ProductUpdate:
       type: object
@@ -343,6 +346,8 @@ components:
         minThreshold:
           type: integer
           minimum: 0
+          maximum: 2147483647
+          description: Au-delà de 2147483647 (limite d'un int32), la requête donne 400
     MovementType:
       type: string
       enum: [in, out]
@@ -417,6 +422,7 @@ components:
         minThreshold:
           type: integer
           minimum: 0
+          maximum: 2147483647
         quantity:
           type: integer
           minimum: 0

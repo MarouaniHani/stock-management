@@ -418,3 +418,68 @@ func TestPostgresService_RejectsNUL_NeverReachesDB(t *testing.T) {
 	}
 	assertSameProduct(t, "après modifications refusées", got, p)
 }
+
+// minThreshold : 2147483647 (maximum du contrat, limite de la colonne integer)
+// s'enregistre et se relit ; 2147483648 est refusé par le service
+// (ErrInvalidInput) et n'atteint jamais PostgreSQL (qui répondrait SQLSTATE 22003, soit un 500).
+func TestPostgresService_ThresholdUpperBound(t *testing.T) {
+	repo := newTestPostgresRepository(t)
+	svc := NewService(repo)
+	ctx := context.Background()
+
+	// création à la borne
+	p, err := svc.Create(ctx, NewProduct{SKU: "SEUIL-MAX", Name: "Seuil max", Unit: "pièce", MinThreshold: 2147483647})
+	if err != nil {
+		t.Fatalf("Create avec minThreshold=2147483647 : erreur inattendue %v", err)
+	}
+	got, err := repo.Get(ctx, p.ID)
+	if err != nil {
+		t.Fatalf("Get : %v", err)
+	}
+	if got.MinThreshold != 2147483647 {
+		t.Errorf("minThreshold relu = %d, attendu 2147483647", got.MinThreshold)
+	}
+
+	// création au-delà de la borne : refusée avant la base
+	for _, v := range []int{2147483648, 9223372036854775807} {
+		if _, err := svc.Create(ctx, NewProduct{SKU: "SEUIL-TROP", Name: "Trop", Unit: "pièce", MinThreshold: v}); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("Create(minThreshold=%d) : erreur = %v, attendu ErrInvalidInput (pas d'erreur PostgreSQL 22003)", v, err)
+		}
+	}
+	var n int
+	if err := repo.pool.QueryRow(ctx, "SELECT count(*) FROM products").Scan(&n); err != nil {
+		t.Fatalf("comptage des produits : %v", err)
+	}
+	if n != 1 {
+		t.Errorf("%d produit(s) en base, attendu 1", n)
+	}
+
+	// modification à la borne
+	q := mustCreate(t, repo, NewProduct{SKU: "SEUIL-UPD", Name: "Vis", Unit: "pièce", MinThreshold: 5})
+	updated, err := svc.Update(ctx, q.ID, ProductUpdate{MinThreshold: intPtr(2147483647)})
+	if err != nil {
+		t.Fatalf("Update avec minThreshold=2147483647 : erreur inattendue %v", err)
+	}
+	got, err = repo.Get(ctx, q.ID)
+	if err != nil {
+		t.Fatalf("Get : %v", err)
+	}
+	if updated.MinThreshold != 2147483647 || got.MinThreshold != 2147483647 {
+		t.Errorf("minThreshold renvoyé = %d, relu = %d, attendu 2147483647", updated.MinThreshold, got.MinThreshold)
+	}
+
+	// modification au-delà de la borne : refusée, produit inchangé
+	for _, u := range []ProductUpdate{
+		{MinThreshold: intPtr(2147483648)},
+		{Name: strPtr("Vis inox"), MinThreshold: intPtr(9223372036854775807)},
+	} {
+		if _, err := svc.Update(ctx, q.ID, u); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("Update(minThreshold=%d) : erreur = %v, attendu ErrInvalidInput (pas d'erreur PostgreSQL 22003)", *u.MinThreshold, err)
+		}
+	}
+	after, err := repo.Get(ctx, q.ID)
+	if err != nil {
+		t.Fatalf("Get : %v", err)
+	}
+	assertSameProduct(t, "après modifications refusées", after, got)
+}

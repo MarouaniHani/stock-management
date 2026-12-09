@@ -3,6 +3,7 @@ package product
 import (
 	"context"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -126,9 +127,16 @@ func validateText(field, v string, max int) error {
 	return nil
 }
 
+// maxMinThreshold est la borne supérieure de minThreshold (contrat : maximum 2147483647,
+// colonne INTEGER côté PostgreSQL).
+const maxMinThreshold = math.MaxInt32
+
 func validateThreshold(v int) error {
 	if v < 0 {
 		return fmt.Errorf("%w : minThreshold doit être positif ou nul", ErrInvalidInput)
+	}
+	if v > maxMinThreshold {
+		return fmt.Errorf("%w : minThreshold ne doit pas dépasser %d", ErrInvalidInput, maxMinThreshold)
 	}
 	return nil
 }

@@ -1106,3 +1106,112 @@ func TestHandler_SerializationError_Returns500(t *testing.T) {
 		}
 	}
 }
+
+// ---------- minThreshold borné à 2147483647 (maximum du contrat) ----------
+
+// Valeurs de minThreshold refusées par POST et PATCH (400, dépôt intact) :
+// au-delà de l'int32, au-delà de l'int64, et notation exponentielle.
+var thresholdOutOfRangeBodies = []struct {
+	name, value string
+}{
+	{"2147483648 (int32 max + 1)", "2147483648"},
+	{"4294967296", "4294967296"},
+	{"9223372036854775807 (int64 max)", "9223372036854775807"},
+	{"9223372036854775808 (int64 max + 1)", "9223372036854775808"},
+	{"99999999999999999999", "99999999999999999999"},
+	{"1e20", "1e20"},
+	{"2.147483648e9", "2.147483648e9"},
+}
+
+func TestHandler_CreateProduct_ThresholdMaxAccepted(t *testing.T) {
+	repo := newFakeRepository()
+	h := newTestServer(repo)
+
+	rec := doRequest(t, h, http.MethodPost, "/products", `{"sku":"VIS-001","name":"Vis","unit":"pièce","minThreshold":2147483647}`)
+
+	assertStatus(t, rec, http.StatusCreated)
+	obj := decodeObject(t, rec)
+	assertProductJSON(t, obj)
+	if obj["minThreshold"] != float64(2147483647) {
+		t.Errorf("minThreshold renvoyé = %v, attendu 2147483647", obj["minThreshold"])
+	}
+	// relecture via GET : valeur identique
+	rec = doRequest(t, h, http.MethodGet, fmt.Sprintf("/products/%v", obj["id"]), "")
+	assertStatus(t, rec, http.StatusOK)
+	if got := decodeObject(t, rec); got["minThreshold"] != float64(2147483647) {
+		t.Errorf("minThreshold relu = %v, attendu 2147483647", got["minThreshold"])
+	}
+}
+
+func TestHandler_CreateProduct_ThresholdOutOfRange_Returns400(t *testing.T) {
+	for _, tt := range thresholdOutOfRangeBodies {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newFakeRepository()
+			h := newTestServer(repo)
+
+			rec := doRequest(t, h, http.MethodPost, "/products",
+				`{"sku":"VIS-001","name":"Vis","unit":"pièce","minThreshold":`+tt.value+`}`)
+
+			assertStatus(t, rec, http.StatusBadRequest)
+			assertErrorBody(t, rec)
+			if repo.createCalls != 0 || len(repo.products) != 0 {
+				t.Errorf("le dépôt ne doit pas être appelé (createCalls = %d, produits = %+v)", repo.createCalls, repo.products)
+			}
+		})
+	}
+}
+
+func TestHandler_UpdateProduct_ThresholdMaxAccepted(t *testing.T) {
+	repo := newFakeRepository()
+	p := repo.seed("VIS-001", "Vis", "pièce", 10)
+	h := newTestServer(repo)
+
+	rec := doRequest(t, h, http.MethodPatch, fmt.Sprintf("/products/%d", p.ID), `{"minThreshold":2147483647}`)
+
+	assertStatus(t, rec, http.StatusOK)
+	obj := decodeObject(t, rec)
+	assertProductJSON(t, obj)
+	if obj["minThreshold"] != float64(2147483647) {
+		t.Errorf("minThreshold renvoyé = %v, attendu 2147483647", obj["minThreshold"])
+	}
+	rec = doRequest(t, h, http.MethodGet, fmt.Sprintf("/products/%d", p.ID), "")
+	assertStatus(t, rec, http.StatusOK)
+	if got := decodeObject(t, rec); got["minThreshold"] != float64(2147483647) {
+		t.Errorf("minThreshold relu = %v, attendu 2147483647", got["minThreshold"])
+	}
+}
+
+func TestHandler_UpdateProduct_ThresholdOutOfRange_Returns400(t *testing.T) {
+	bodies := []struct{ name, body string }{}
+	for _, tt := range thresholdOutOfRangeBodies {
+		bodies = append(bodies,
+			struct{ name, body string }{tt.name, `{"minThreshold":` + tt.value + `}`},
+			struct{ name, body string }{tt.name + " avec un nom valide", `{"name":"Vis inox","minThreshold":` + tt.value + `}`},
+		)
+	}
+	for _, tt := range bodies {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newFakeRepository()
+			p := repo.seed("VIS-001", "Vis", "pièce", 10)
+			h := newTestServer(repo)
+
+			rec := doRequest(t, h, http.MethodPatch, fmt.Sprintf("/products/%d", p.ID), tt.body)
+
+			assertStatus(t, rec, http.StatusBadRequest)
+			assertErrorBody(t, rec)
+			if repo.updateCalls != 0 {
+				t.Errorf("le dépôt ne doit pas être appelé (updateCalls = %d)", repo.updateCalls)
+			}
+			// produit inchangé, y compris vu par l'API
+			stored, _ := repo.Get(t.Context(), p.ID)
+			if stored != p {
+				t.Errorf("le produit ne doit pas être modifié : %+v", stored)
+			}
+			rec = doRequest(t, h, http.MethodGet, fmt.Sprintf("/products/%d", p.ID), "")
+			assertStatus(t, rec, http.StatusOK)
+			if got := decodeObject(t, rec); got["minThreshold"] != float64(10) || got["name"] != "Vis" {
+				t.Errorf("produit relu = %v, attendu inchangé (name=Vis, minThreshold=10)", got)
+			}
+		})
+	}
+}
