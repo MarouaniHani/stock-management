@@ -1,5 +1,5 @@
 import { Tabs } from "expo-router";
-import { Bell, Boxes, Package } from "lucide-react-native";
+import { Bell, Boxes, Package, Sparkles } from "lucide-react-native";
 
 import { useAlerts } from "../../src/api/stock";
 import { useThemeColors } from "../../src/theme/colors";
@@ -41,6 +41,13 @@ export default function TabsLayout() {
         options={{
           title: "Produits",
           tabBarIcon: ({ color, size }) => <Package color={color} size={size} />,
+        }}
+      />
+      <Tabs.Screen
+        name="assistant"
+        options={{
+          title: "Assistant",
+          tabBarIcon: ({ color, size }) => <Sparkles color={color} size={size} />,
         }}
       />
     </Tabs>

@@ -14,6 +14,7 @@ import {
   listMovements,
   listProducts,
   listStock,
+  nextAssistantReply,
   quantityOf,
   recordRequest,
   skuTaken,
@@ -191,5 +192,28 @@ export const handlers = [
       comment: trimmed === "" ? undefined : trimmed,
     });
     return HttpResponse.json(movement, { status: 201 });
+  }),
+
+  // POST /assistant/chat : valide le corps comme le serveur (AssistantChatRequest), puis renvoie
+  // la prochaine réponse prévue par queueAssistantReply (ou la réponse par défaut).
+  http.post(apiUrl("/assistant/chat"), async ({ request }) => {
+    const body = await record(request);
+    if (!isObject(body) || unknownKeys(body, ["messages"])) return error(400, "données invalides");
+    const { messages } = body;
+    if (!Array.isArray(messages) || messages.length < 1 || messages.length > 50) {
+      return error(400, "données invalides");
+    }
+    const valid = messages.every(
+      (m: unknown) =>
+        isObject(m) &&
+        !unknownKeys(m, ["role", "content"]) &&
+        (m.role === "user" || m.role === "assistant") &&
+        validText(m.content, 4000) &&
+        !(m.content as string).includes("\u0000"),
+    );
+    if (!valid || (messages[messages.length - 1] as Json).role !== "user") {
+      return error(400, "données invalides");
+    }
+    return HttpResponse.json(nextAssistantReply());
   }),
 ];

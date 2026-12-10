@@ -268,6 +268,58 @@ paths:
                   $ref: "#/components/schemas/StockLevel"
         "500":
           $ref: "#/components/responses/InternalError"
+  /assistant/chat:
+    post:
+      summary: Converser avec l'assistant du dépôt (langage naturel, français)
+      description: >
+        Reçoit l'historique de la conversation (messages texte uniquement) et renvoie la réponse
+        de l'assistant. L'assistant consulte le stock, les alertes, les produits et l'historique
+        des mouvements, mais ne modifie jamais rien : pour un mouvement, il renvoie une
+        proposition (proposals) que l'application fait confirmer, puis enregistre avec
+        POST /movements. Chaque appel est indépendant : le serveur ne garde aucun état de
+        conversation. Mêmes règles de corps que le reste de l'API (champ inconnu, en double,
+        null ou contenant U+0000 → 400). Ordre des contrôles : corps (400), puis configuration
+        de l'assistant (503), puis appel au fournisseur d'IA (502).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssistantChatRequest"
+      responses:
+        "200":
+          description: Réponse de l'assistant, avec 0 à n propositions de mouvement
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssistantChatResponse"
+        "400":
+          description: >
+            Corps absent ou mal formé, champ inconnu, messages vide ou trop long, rôle invalide,
+            contenu vide ou trop long, ou dernier message qui n'est pas de l'utilisateur
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: >
+            Le fournisseur d'IA est indisponible ou a renvoyé une erreur. Message fixe :
+            « L'assistant est momentanément indisponible. Réessayez dans un instant. »
+            (sans détail technique ni clé)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: >
+            Assistant non configuré : clé API absente côté serveur. Message fixe :
+            « L'assistant n'est pas configuré (clé API absente sur le serveur). »
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/InternalError"
 components:
   responses:
     InternalError:
@@ -430,6 +482,80 @@ components:
         belowThreshold:
           type: boolean
           description: Vrai si minThreshold > 0 et quantity <= minThreshold
+    AssistantRole:
+      type: string
+      enum: [user, assistant]
+    AssistantMessage:
+      type: object
+      additionalProperties: false
+      required: [role, content]
+      properties:
+        role:
+          $ref: "#/components/schemas/AssistantRole"
+        content:
+          type: string
+          minLength: 1
+          maxLength: 4000
+          description: Longueur comptée en caractères, après retrait des espaces ; vide après retrait → 400
+    AssistantChatRequest:
+      type: object
+      additionalProperties: false
+      required: [messages]
+      properties:
+        messages:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: Du plus ancien au plus récent ; le dernier doit avoir role = user
+          items:
+            $ref: "#/components/schemas/AssistantMessage"
+    MovementProposal:
+      type: object
+      description: >
+        Mouvement proposé par l'assistant, non enregistré. Pour le confirmer, l'application
+        envoie { productId, type, quantity, comment } à POST /movements.
+      required: [productId, sku, name, unit, type, quantity, currentStock]
+      properties:
+        productId:
+          type: integer
+          format: int64
+        sku:
+          type: string
+        name:
+          type: string
+        unit:
+          type: string
+        type:
+          $ref: "#/components/schemas/MovementType"
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 1000000000
+        comment:
+          type: string
+          maxLength: 500
+          description: Absent si aucun commentaire
+        currentStock:
+          type: integer
+          minimum: 0
+          description: Stock au moment de la proposition (indicatif ; le contrôle réel a lieu à la confirmation)
+    AssistantChatResponse:
+      type: object
+      required: [reply, proposals]
+      properties:
+        reply:
+          type: string
+          maxLength: 4000
+          description: >
+            Réponse de l'assistant en français (texte brut), courte (quelques phrases).
+            Au-delà de 4000 caractères, elle est tronquée et se termine par « … » ;
+            le total, « … » compris, ne dépasse jamais 4000 caractères, pour pouvoir
+            être renvoyée telle quelle dans l'historique (AssistantMessage.content).
+        proposals:
+          type: array
+          description: Propositions de mouvement à faire confirmer ; liste vide si aucune
+          items:
+            $ref: "#/components/schemas/MovementProposal"
     Error:
       type: object
       required: [error]

@@ -18,3 +18,6 @@ export { TextField } from "./TextField";
 export { MovementForm, type MovementFormValues } from "./MovementForm";
 export { ProductForm, type ProductFormValues } from "./ProductForm";
 export { MovementRow } from "./MovementRow";
+export { ChatBubble } from "./ChatBubble";
+export { TypingIndicator } from "./TypingIndicator";
+export { ProposalCard } from "./ProposalCard";

@@ -410,6 +410,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/assistant/chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Converser avec l'assistant du dépôt (langage naturel, français)
+         * @description Reçoit l'historique de la conversation (messages texte uniquement) et renvoie la réponse de l'assistant. L'assistant consulte le stock, les alertes, les produits et l'historique des mouvements, mais ne modifie jamais rien : pour un mouvement, il renvoie une proposition (proposals) que l'application fait confirmer, puis enregistre avec POST /movements. Chaque appel est indépendant : le serveur ne garde aucun état de conversation. Mêmes règles de corps que le reste de l'API (champ inconnu, en double, null ou contenant U+0000 → 400). Ordre des contrôles : corps (400), puis configuration de l'assistant (503), puis appel au fournisseur d'IA (502).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AssistantChatRequest"];
+                };
+            };
+            responses: {
+                /** @description Réponse de l'assistant, avec 0 à n propositions de mouvement */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AssistantChatResponse"];
+                    };
+                };
+                /** @description Corps absent ou mal formé, champ inconnu, messages vide ou trop long, rôle invalide, contenu vide ou trop long, ou dernier message qui n'est pas de l'utilisateur */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                500: components["responses"]["InternalError"];
+                /** @description Le fournisseur d'IA est indisponible ou a renvoyé une erreur. Message fixe : « L'assistant est momentanément indisponible. Réessayez dans un instant. » (sans détail technique ni clé) */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Assistant non configuré : clé API absente côté serveur. Message fixe : « L'assistant n'est pas configuré (clé API absente sur le serveur). » */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -491,6 +562,37 @@ export interface components {
             quantity: number;
             /** @description Vrai si minThreshold > 0 et quantity <= minThreshold */
             belowThreshold: boolean;
+        };
+        /** @enum {string} */
+        AssistantRole: "user" | "assistant";
+        AssistantMessage: {
+            role: components["schemas"]["AssistantRole"];
+            /** @description Longueur comptée en caractères, après retrait des espaces ; vide après retrait → 400 */
+            content: string;
+        };
+        AssistantChatRequest: {
+            /** @description Du plus ancien au plus récent ; le dernier doit avoir role = user */
+            messages: components["schemas"]["AssistantMessage"][];
+        };
+        /** @description Mouvement proposé par l'assistant, non enregistré. Pour le confirmer, l'application envoie { productId, type, quantity, comment } à POST /movements. */
+        MovementProposal: {
+            /** Format: int64 */
+            productId: number;
+            sku: string;
+            name: string;
+            unit: string;
+            type: components["schemas"]["MovementType"];
+            quantity: number;
+            /** @description Absent si aucun commentaire */
+            comment?: string;
+            /** @description Stock au moment de la proposition (indicatif ; le contrôle réel a lieu à la confirmation) */
+            currentStock: number;
+        };
+        AssistantChatResponse: {
+            /** @description Réponse de l'assistant en français (texte brut), courte (quelques phrases). Au-delà de 4000 caractères, elle est tronquée et se termine par « … » ; le total, « … » compris, ne dépasse jamais 4000 caractères, pour pouvoir être renvoyée telle quelle dans l'historique (AssistantMessage.content). */
+            reply: string;
+            /** @description Propositions de mouvement à faire confirmer ; liste vide si aucune */
+            proposals: components["schemas"]["MovementProposal"][];
         };
         Error: {
             error: string;

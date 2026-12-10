@@ -13,6 +13,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/MarouaniHani/stock-management/backend/internal/assistant"
+	"github.com/MarouaniHani/stock-management/backend/internal/config"
 	"github.com/MarouaniHani/stock-management/backend/internal/db"
 	"github.com/MarouaniHani/stock-management/backend/internal/movement"
 	"github.com/MarouaniHani/stock-management/backend/internal/product"
@@ -31,6 +33,11 @@ func main() {
 }
 
 func run() error {
+	// Variables locales (backend/.env, facultatif) ; l'environnement réel prime.
+	if err := config.LoadDotEnv(".env"); err != nil {
+		return err
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -41,8 +48,11 @@ func run() error {
 	defer pool.Close()
 
 	mux := http.NewServeMux()
-	product.NewHandler(product.NewService(product.NewPostgresRepository(pool))).RegisterRoutes(mux)
-	movement.NewHandler(movement.NewService(movement.NewPostgresRepository(pool), time.Now)).RegisterRoutes(mux)
+	productSvc := product.NewService(product.NewPostgresRepository(pool))
+	movementSvc := movement.NewService(movement.NewPostgresRepository(pool), time.Now)
+	product.NewHandler(productSvc).RegisterRoutes(mux)
+	movement.NewHandler(movementSvc).RegisterRoutes(mux)
+	assistant.NewHandler(assistant.NewService(newChatModel(), movementSvc, productSvc)).RegisterRoutes(mux)
 
 	srv := &http.Server{
 		Addr:              ":" + getenv("PORT", defaultPort),
@@ -69,6 +79,18 @@ func run() error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)
+}
+
+// newChatModel renvoie le modèle de l'assistant, ou nil (assistant désactivé,
+// réponses 503) si ANTHROPIC_API_KEY est absente. La clé n'est jamais loguée.
+func newChatModel() assistant.ChatModel {
+	key := os.Getenv("ANTHROPIC_API_KEY")
+	if key == "" {
+		log.Println("assistant désactivé : ANTHROPIC_API_KEY absente")
+		return nil
+	}
+	log.Println("assistant activé")
+	return assistant.NewAnthropicModel(key)
 }
 
 // openDB ouvre le pool, vérifie la connexion et applique les migrations.

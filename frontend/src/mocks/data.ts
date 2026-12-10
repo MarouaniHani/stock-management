@@ -8,6 +8,8 @@ import type { components } from "../api/schema";
 export type Product = components["schemas"]["Product"];
 export type Movement = components["schemas"]["Movement"];
 export type StockLevel = components["schemas"]["StockLevel"];
+export type AssistantChatResponse = components["schemas"]["AssistantChatResponse"];
+export type MovementProposal = components["schemas"]["MovementProposal"];
 
 /** Requête reçue par le faux serveur (pour vérifier les corps envoyés ou l'absence de requête). */
 export interface RecordedRequest {
@@ -23,6 +25,8 @@ interface Db {
   nextProductId: number;
   nextMovementId: number;
   requests: RecordedRequest[];
+  /** Réponses scriptées de POST /assistant/chat, consommées dans l'ordre. */
+  assistantReplies: AssistantChatResponse[];
 }
 
 /*
@@ -65,6 +69,7 @@ function freshDb(): Db {
     nextProductId: 5,
     nextMovementId: 5,
     requests: [],
+    assistantReplies: [],
   };
 }
 
@@ -201,4 +206,20 @@ export function getRequests(method?: string, path?: string): RecordedRequest[] {
   return db.requests.filter(
     (r) => (method === undefined || r.method === method) && (path === undefined || r.path === path),
   );
+}
+
+/** Réponse par défaut de POST /assistant/chat quand aucune réponse n'est prévue. */
+export const DEFAULT_ASSISTANT_REPLY: AssistantChatResponse = {
+  reply: "Bonjour, je suis l'assistant du dépôt.",
+  proposals: [],
+};
+
+/** Prévoit les prochaines réponses de POST /assistant/chat (dans l'ordre). */
+export function queueAssistantReply(...replies: AssistantChatResponse[]): void {
+  db.assistantReplies.push(...replies);
+}
+
+/** Réponse suivante de l'assistant (ou la réponse par défaut). */
+export function nextAssistantReply(): AssistantChatResponse {
+  return db.assistantReplies.shift() ?? DEFAULT_ASSISTANT_REPLY;
 }
