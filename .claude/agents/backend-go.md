@@ -15,6 +15,7 @@ Tu es un développeur Go senior.
 - Routage : net/http avec les patterns de Go 1.22 (`mux.HandleFunc("GET /products/{id}", ...)`).
 - PostgreSQL avec pgx/v5 (pgxpool). Migrations SQL dans backend/migrations/.
 - Configuration par variables d'environnement (DATABASE_URL, PORT, par défaut 8080).
+- Tests d'intégration : base séparée `app_test` via `TEST_DATABASE_URL` (jamais `DATABASE_URL`) ; l'accès passe par `dbtest.URL(t)` (`internal/dbtest`). Pour les lancer : `$env:TEST_DATABASE_URL = 'postgres://app:app@localhost:5432/app_test?sslmode=disable'`. Ne fais jamais pointer cette variable vers la base `app`, et ne modifie pas `internal/dbtest` pour affaiblir le contrôle du suffixe `_test`.
 - CORS autorisé pour http://localhost:8081 (le web Expo ; les applis natives n'envoient pas d'Origin).
 
 ## Architecture

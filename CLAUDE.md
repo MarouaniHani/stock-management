@@ -24,6 +24,9 @@ URL de l'API côté front : `EXPO_PUBLIC_API_URL` dans `frontend/.env` (modèle 
 
 ## Tests
 - Back : `cd backend; go vet ./...; go test ./...`
+- Tests d'intégration PostgreSQL : base séparée `app_test` (créée par `.\init-test-db.ps1`, appelé aussi par `start-demo.ps1`), désignée par
+  `TEST_DATABASE_URL=postgres://app:app@localhost:5432/app_test?sslmode=disable`. Sans cette variable, ils sont ignorés.
+  Ils ne lisent jamais `DATABASE_URL` et passent par `dbtest.URL(t)` (`backend/internal/dbtest`), qui refuse toute base dont le nom ne finit pas par `_test` : `go test` ne touche jamais la base `app` de l'application ni les données de démo.
 - Front : `cd frontend; npx tsc --noEmit; npx jest; npx expo export --platform web`
 
 ## Règles communes

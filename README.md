@@ -100,16 +100,21 @@ Les étapes 3 et 4 tournent en parallèle. Chaque correction demandée par la re
 
 Chiffres obtenus en lançant les suites de tests :
 
-- **Back** : 154 tests Go (65 pour les produits, 36 pour les mouvements, 49 pour l'assistant, 4 pour la configuration), soit 777 cas avec les sous-tests, dont les tests d'intégration PostgreSQL.
+- **Back** : 154 tests Go (65 pour les produits, 36 pour les mouvements, 49 pour l'assistant, 4 pour la configuration), soit 777 cas avec les sous-tests, tous lancés (aucun ignoré), dont les tests d'intégration PostgreSQL sur la base `app_test`.
 - **Front** : 65 tests Jest répartis en 6 suites (les 5 écrans et la navigation), avec l'API simulée par MSW selon le contrat.
 - **Concurrence** : `TestPostgresService_ConcurrentOutflows` lance 20 sorties simultanées sur un même produit (3 scénarios, 3 tours chacun) et vérifie le nombre exact de sorties acceptées, le refus des autres et que le stock n'est jamais négatif pendant la rafale ; `TestPostgresService_ConcurrentInsAndOuts` mélange 10 entrées et 20 sorties simultanées.
 
 ```powershell
+.\init-test-db.ps1   # crée la base app_test si elle manque (aussi fait par start-demo.ps1)
+$env:TEST_DATABASE_URL = 'postgres://app:app@localhost:5432/app_test?sslmode=disable'
 cd backend;  go vet ./...; go test ./...
 cd frontend; npx tsc --noEmit; npx jest; npx expo export --platform web
 ```
 
-Les tests d'intégration PostgreSQL ne tournent que si `DATABASE_URL` est défini. Ils vident les tables : utilise une base dédiée, pas celle de la démo.
+**Base de test séparée.** Les tests d'intégration PostgreSQL vident les tables ; ils utilisent donc leur propre base, `app_test`, dans le même conteneur que la base `app` de l'application.
+- Ils lisent uniquement `TEST_DATABASE_URL`, jamais `DATABASE_URL`. Sans cette variable, ils sont ignorés.
+- Le paquet `backend/internal/dbtest` refuse toute base dont le nom ne se termine pas par `_test`.
+- Résultat : `go test` ne touche jamais la base de l'application ni les données de démo.
 
 ## Lancer le projet sur Windows
 
@@ -131,7 +136,7 @@ Les tests d'intégration PostgreSQL ne tournent que si `DATABASE_URL` est défin
 .\start-demo.ps1 -Seed
 ```
 
-`start-demo.ps1` démarre PostgreSQL (`docker compose up -d`), attend qu'il soit prêt, puis ouvre deux fenêtres : l'API Go sur http://localhost:8080 et Expo. Avec `-Seed`, il charge aussi les données de démo. `.\seed-demo.ps1` seul recharge les 5 produits de démo (palettes, film étirable, cartons, gants, ruban adhésif) et leurs mouvements, sans créer de doublons.
+`start-demo.ps1` démarre PostgreSQL (`docker compose up -d`), attend qu'il soit prêt, crée la base de test `app_test` si elle manque, puis ouvre deux fenêtres : l'API Go sur http://localhost:8080 et Expo. Avec `-Seed`, il charge aussi les données de démo. `.\seed-demo.ps1` seul recharge les 5 produits de démo (palettes, film étirable, cartons, gants, ruban adhésif) et leurs mouvements, sans créer de doublons.
 
 **Web** : touche `w` dans la fenêtre Expo, ou http://localhost:8081.
 
@@ -161,7 +166,8 @@ Arrêt : Ctrl+C dans chaque fenêtre, puis `docker compose stop`.
 │       ├── product/          Produits : handler, service, dépôt PostgreSQL, tests
 │       ├── movement/         Mouvements et stock : handler, service, dépôt PostgreSQL, tests
 │       ├── assistant/        Assistant IA : boucle de tool calling, outils, adaptateur Claude, tests
-│       └── config/           Chargement de backend/.env
+│       ├── config/           Chargement de backend/.env
+│       └── dbtest/           Accès à la base de test app_test (TEST_DATABASE_URL)
 ├── frontend/                 App Expo (iOS, Android, web)
 │   ├── app/                  Routes Expo Router (onglets, fiche produit)
 │   ├── src/api/              Client HTTP, types générés, hooks React Query
@@ -176,6 +182,7 @@ Arrêt : Ctrl+C dans chaque fenêtre, puis `docker compose stop`.
 ├── docs/apprentissage.md     Plan d'apprentissage de Claude Code avec ce kit
 ├── docker-compose.yml        PostgreSQL
 ├── start-demo.ps1            Lance toute la démo
+├── init-test-db.ps1          Crée la base de test app_test (idempotent)
 ├── seed-demo.ps1             Données de démo
 └── CLAUDE.md                 Instructions du projet pour Claude Code
 ```

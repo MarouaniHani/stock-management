@@ -3,19 +3,20 @@ package product
 import (
 	"context"
 	"errors"
-	"os"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/MarouaniHani/stock-management/backend/internal/db"
+	"github.com/MarouaniHani/stock-management/backend/internal/dbtest"
 )
 
 // Tests d'intégration du dépôt PostgreSQL des produits.
-// Ils nécessitent une base réelle : DATABASE_URL doit être défini, sinon ils sont ignorés.
+// Ils nécessitent la base de test : TEST_DATABASE_URL doit être défini, sinon ils
+// sont ignorés (voir le paquet dbtest ; jamais DATABASE_URL ni la base app).
 //
-//	DATABASE_URL=postgres://app:app@localhost:5432/app?sslmode=disable
+//	TEST_DATABASE_URL=postgres://app:app@localhost:5432/app_test?sslmode=disable
 
 var _ Repository = (*PostgresRepository)(nil)
 
@@ -23,10 +24,7 @@ var _ Repository = (*PostgresRepository)(nil)
 // table products, pour que chaque test parte d'une base propre.
 func newTestPostgresRepository(t *testing.T) *PostgresRepository {
 	t.Helper()
-	url := os.Getenv("DATABASE_URL")
-	if url == "" {
-		t.Skip("DATABASE_URL non défini : tests d'intégration PostgreSQL ignorés")
-	}
+	url := dbtest.URL(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"sync"
 	"testing"
 	"time"
@@ -13,13 +12,15 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/MarouaniHani/stock-management/backend/internal/db"
+	"github.com/MarouaniHani/stock-management/backend/internal/dbtest"
 	"github.com/MarouaniHani/stock-management/backend/internal/product"
 )
 
 // Tests d'intégration du dépôt PostgreSQL des mouvements.
-// Ils nécessitent une base réelle : DATABASE_URL doit être défini, sinon ils sont ignorés.
+// Ils nécessitent la base de test : TEST_DATABASE_URL doit être défini, sinon ils
+// sont ignorés (voir le paquet dbtest ; jamais DATABASE_URL ni la base app).
 //
-//	DATABASE_URL=postgres://app:app@localhost:5432/app?sslmode=disable
+//	TEST_DATABASE_URL=postgres://app:app@localhost:5432/app_test?sslmode=disable
 //
 // Isolation : `go test ./...` lance les paquets en parallèle. Pour que les
 // TRUNCATE de ce paquet n'interfèrent pas avec ceux du paquet product (schéma
@@ -35,10 +36,7 @@ const testSchema = "movement_test"
 // vide les tables, pour que chaque test parte d'une base propre.
 func newTestPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	url := os.Getenv("DATABASE_URL")
-	if url == "" {
-		t.Skip("DATABASE_URL non défini : tests d'intégration PostgreSQL ignorés")
-	}
+	url := dbtest.URL(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 

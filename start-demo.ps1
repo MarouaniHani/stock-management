@@ -3,7 +3,8 @@
   Lance la démo : PostgreSQL (Docker), API Go et front Expo, chacun dans sa fenêtre.
 
 .DESCRIPTION
-  1. docker compose up -d, puis attend que PostgreSQL accepte les connexions ;
+  1. docker compose up -d, attend que PostgreSQL accepte les connexions, puis crée
+     la base de test app_test si elle manque (init-test-db.ps1) ;
   2. ouvre une fenêtre PowerShell qui lance l'API Go (go run ./cmd/api) avec DATABASE_URL ;
   3. ouvre une autre fenêtre PowerShell qui lance npx.cmd expo start dans frontend/.
   Avec -Seed, charge aussi le jeu de données de démo (seed-demo.ps1) une fois l'API prête.
@@ -53,6 +54,9 @@ try {
         Start-Sleep -Seconds 1
     }
     Write-Host '    PostgreSQL est prêt.' -ForegroundColor Green
+
+    # Base séparée pour les tests d'intégration (idempotent, ne touche pas à la base app).
+    & (Join-Path $root 'init-test-db.ps1')
 }
 finally {
     Pop-Location

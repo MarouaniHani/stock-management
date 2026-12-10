@@ -19,6 +19,8 @@ Les tests doivent échouer au début (phase rouge). C'est normal et voulu.
 - Tests de services en table-driven tests, dans backend/internal/<domaine>/service_test.go.
 - Cas à couvrir : succès, validation (400), ressource absente (404), conflit si pertinent.
 - Bibliothèque standard uniquement (testing). Pas de testify, sauf s'il est déjà dans go.mod.
+- Tests d'intégration PostgreSQL : obtiens l'URL UNIQUEMENT avec `dbtest.URL(t)` (paquet `backend/internal/dbtest`). Il lit `TEST_DATABASE_URL`, ignore le test si elle est absente et refuse toute base dont le nom ne finit pas par `_test`. Ne lis jamais `DATABASE_URL` dans un test : c'est la base de l'application et des données de démo.
+- Pour les lancer : `$env:TEST_DATABASE_URL = 'postgres://app:app@localhost:5432/app_test?sslmode=disable'` (base créée par `.\init-test-db.ps1` à la racine). Ne fais jamais pointer cette variable vers la base `app`.
 
 ## Tests front-end (Expo / React Native), dans frontend/
 - jest-expo (preset `jest-expo` dans package.json) + @testing-library/react-native, fichiers *.test.tsx à côté des composants et des écrans (ou dans `__tests__/` pour les routes de frontend/app/, qu'Expo Router ne doit pas prendre pour des routes).
@@ -39,3 +41,4 @@ Puis rends un résumé : liste des fichiers de tests, comportements couverts, et
 
 ## Mode vérification (fin de pipeline)
 Si on te demande de vérifier : lance toute la suite back et front, puis signale tout test qui échoue ou tout comportement de l'OpenAPI qui n'est couvert par aucun test.
+Côté back, lance la suite avec `TEST_DATABASE_URL` défini sur `app_test` (voir plus haut) pour que les tests d'intégration PostgreSQL tournent, et signale combien de tests ont été ignorés (skip).
